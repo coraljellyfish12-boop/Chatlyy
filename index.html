@@ -1016,4 +1016,201 @@ async function openConversation(uid, username) {
                         firebase.firestore.FieldValue.serverTimestamp(),
                     lastMessage: "",
                     lastMessageAt:
-                        firebase.firestore.FieldValue.ser
+                        firebase.firestore.FieldValue.serverTimestamp()
+                });
+
+            currentConversation = created.id;
+
+        } else {
+
+           
+currentConversation = found.id;
+
+        }
+
+        currentPartner = {
+            uid: uid,
+            username: username
+        };
+
+        $("chatHeader").innerHTML = "";
+
+        const avatar = document.createElement("div");
+        avatar.className = "avatar";
+        avatar.textContent = username[0].toUpperCase();
+
+        const info = document.createElement("div");
+
+        const name = document.createElement("strong");
+        name.textContent = username;
+
+        const status = document.createElement("small");
+        status.id = "partnerStatus";
+
+        info.append(name, status);
+        $("chatHeader").append(avatar, info);
+
+        $("messageText").disabled = false;
+        $("sendButton").disabled = false;
+
+        updatePartnerStatus();
+        listenForMessages();
+
+    } catch (error) {
+        alert("Could not open chat: " + error.message);
+    }
+}
+
+
+// LIVE MESSAGES
+
+function listenForMessages() {
+
+    if (messageListener) {
+        messageListener();
+    }
+
+    const messages = $("messages");
+
+    messageListener = db.collection("conversations")
+        .doc(currentConversation)
+        .collection("messages")
+        .orderBy("createdAt", "asc")
+        .onSnapshot(snapshot => {
+
+            messages.innerHTML = "";
+
+            snapshot.forEach(doc => {
+
+                const data = doc.data();
+
+                const bubble = document.createElement("div");
+
+                bubble.className = "bubble " +
+                    (data.senderId === currentUser.uid
+                    ? "my-message"
+                    : "their-message");
+
+                const text = document.createElement("div");
+                text.textContent = data.text;
+
+                const time = document.createElement("span");
+                time.className = "message-time";
+
+                time.textContent = data.createdAt
+                    ? data.createdAt.toDate().toLocaleTimeString(
+                        [],
+                        {hour:"2-digit",minute:"2-digit"}
+                    )
+                    : "sending...";
+
+                bubble.append(text, time);
+                messages.appendChild(bubble);
+
+            });
+
+            messages.scrollTop = messages.scrollHeight;
+
+        }, error => console.error(error));
+}
+
+
+// SEND MESSAGE
+
+async function sendMessage() {
+
+    const input = $("messageText");
+    const text = input.value.trim();
+
+    if (!text || !currentConversation) return;
+
+    if (text.length > 2000) {
+        alert("Message is too long!");
+        return;
+    }
+
+    input.value = "";
+
+    try {
+
+        const conversation = db.collection("conversations")
+            .doc(currentConversation);
+
+        await conversation.collection("messages").add({
+            senderId: currentUser.uid,
+            text: text,
+            createdAt:
+                firebase.firestore.FieldValue.serverTimestamp()
+        });
+
+        await conversation.update({
+            lastMessage: text,
+            lastMessageAt:
+                firebase.firestore.FieldValue.serverTimestamp()
+        });
+
+    } catch (error) {
+        input.value = text;
+        alert("Message failed: " + error.message);
+    }
+}
+
+
+// ENTER TO SEND
+
+$("messageText").addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+        sendMessage();
+    }
+});
+
+
+// LOGOUT
+
+async function logout() {
+
+    if (currentUser) {
+        await rtdb.ref("status/" + currentUser.uid).set({
+            state: "offline",
+            lastChanged:
+                firebase.database.ServerValue.TIMESTAMP
+        });
+    }
+
+    await auth.signOut();
+}
+
+
+// CLEANUP
+
+function stopListeners() {
+
+    if (conversationListener) {
+        conversationListener();
+        conversationListener = null;
+    }
+
+    if (messageListener) {
+        messageListener();
+        messageListener = null;
+    }
+
+    if (presenceListener) {
+        presenceListener.off();
+        presenceListener = null;
+    }
+
+    if (currentUser) {
+        rtdb.ref("status/" + currentUser.uid)
+            .onDisconnect().cancel();
+    }
+
+    currentConversation = null;
+    currentPartner = null;
+    conversationData = [];
+    userCache = {};
+}
+
+    </script>
+     </body>
+    </html>        
